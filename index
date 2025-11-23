@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>동형암호 vs 일반암호 비교 실험실</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.263.1/lucide.min.css" rel="stylesheet">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans KR', sans-serif; }
+        .math-font { font-family: 'Times New Roman', serif; font-style: italic; }
+        .bg-grid-pattern {
+            background-image: linear-gradient(to right, #ffffff05 1px, transparent 1px),
+                              linear-gradient(to bottom, #ffffff05 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* 스크롤바 숨김 처리 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white h-screen overflow-hidden p-4 bg-grid-pattern selection:bg-blue-500/30">
+    <div id="root" class="h-full"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // 아이콘들
+        const LockIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>;
+        const BeakerIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 3h15"/><path d="M6 3v16a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3"/><path d="M6 14h12"/></svg>;
+
+        // 수식 렌더링 컴포넌트
+        const MathFormula = ({ formula }) => {
+            if (!formula) return <span></span>;
+            let displayFormula = formula.replace(/\*/g, '×');
+            const parts = displayFormula.split('^');
+            
+            return (
+                <span className="math-font text-lg">
+                    {parts.map((part, index) => {
+                        if (index === 0) return <span key={index}>{part}</span>;
+                        return <sup key={index} className="text-xs text-yellow-300">{part}</sup>;
+                    })}
+                </span>
+            );
+        };
+
+        const App = () => {
+            const [num1, setNum1] = useState(10);
+            const [num2, setNum2] = useState(20);
+            const [formulaStr, setFormulaStr] = useState("5*x");
+            const [errorMsg, setErrorMsg] = useState("");
+
+            // 결과 상태
+            const [results, setResults] = useState({
+                valA: 0, valB: 0, sumSeparately: 0, valSum: 0, isHomomorphic: false
+            });
+            
+            // 일반 암호 시뮬레이션 결과
+            const [genResults, setGenResults] = useState({
+                encA: "", encB: "", encSum: "", decrypted: ""
+            });
+
+            // 계산 로직
+            useEffect(() => {
+                try {
+                    const jsFormula = formulaStr.replace(/\^/g, '**');
+                    if (/[^0-9x\+\-\*\/\(\)\.\s\^]/.test(formulaStr)) {
+                        throw new Error("허용되지 않은 문자입니다.");
+                    }
+                    const func = new Function('x', `return ${jsFormula}`);
+
+                    const valA = func(Number(num1));
+                    const valB = func(Number(num2));
+                    const valSum = func(Number(num1) + Number(num2)); // f(A+B)
+                    const sumSeparately = valA + valB; // f(A) + f(B)
+
+                    const isHomo = Math.abs(sumSeparately - valSum) < 0.0001;
+
+                    setResults({ valA, valB, sumSeparately, valSum, isHomomorphic: isHomo });
+                    setErrorMsg("");
+
+                    const encA = btoa((Number(num1) * 12345).toString()).substring(0, 8);
+                    const encB = btoa((Number(num2) * 67890).toString()).substring(0, 8);
+                    const encSum = encA + encB; 
+                    
+                    setGenResults({
+                        encA, encB, encSum,
+                        decrypted: "Error"
+                    });
+
+                } catch (e) {
+                    setErrorMsg("수식 오류");
+                    setResults({ valA: 0, valB: 0, sumSeparately: 0, valSum: 0, isHomomorphic: false });
+                }
+            }, [num1, num2, formulaStr]);
+
+            return (
+                <div className="flex flex-col h-full max-w-6xl mx-auto gap-4">
+                    {/* 헤더: 축소 */}
+                    <header className="text-center shrink-0">
+                        <h1 className="text-2xl font-bold bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+                            암호의 두 얼굴: 일반 vs 동형
+                        </h1>
+                        <p className="text-xs text-slate-400 mt-1">
+                            <span className="text-red-400 font-bold">일반 암호</span>(실패) vs <span className="text-green-400 font-bold">나만의 암호</span>(성공) 비교
+                        </p>
+                    </header>
+
+                    {/* 입력 컨트롤 패널: 컴팩트하게 조정 */}
+                    <div className="bg-slate-900/80 backdrop-blur-sm rounded-xl p-3 border border-slate-700 shadow-lg shrink-0">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                            {/* 데이터 입력 */}
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-blue-400 font-bold text-sm border-b border-slate-700 pb-1">
+                                    <span className="bg-blue-500/20 px-1.5 rounded text-xs">1</span> 평문 데이터
+                                </div>
+                                <div className="flex items-center justify-center gap-2">
+                                    <input type="number" value={num1} onChange={e=>setNum1(e.target.value)} 
+                                        className="w-20 bg-slate-800 border border-slate-600 rounded px-2 py-1 text-center text-lg font-bold focus:ring-1 focus:ring-blue-500 outline-none" />
+                                    <span className="text-lg text-slate-600">+</span>
+                                    <input type="number" value={num2} onChange={e=>setNum2(e.target.value)} 
+                                        className="w-20 bg-slate-800 border border-slate-600 rounded px-2 py-1 text-center text-lg font-bold focus:ring-1 focus:ring-blue-500 outline-none" />
+                                    <div className="ml-2 px-3 py-1 bg-slate-800 rounded border border-slate-700 flex flex-col items-center justify-center min-w-[60px]">
+                                        <span className="text-[10px] text-slate-500">합계</span>
+                                        <span className="text-sm font-bold text-white">{Number(num1)+Number(num2)}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* 함수 입력 */}
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-green-400 font-bold text-sm border-b border-slate-700 pb-1">
+                                    <span className="bg-green-500/20 px-1.5 rounded text-xs">2</span> 암호 함수 $f(x)$
+                                </div>
+                                <div className="relative flex gap-2 items-center">
+                                    <div className="flex-1 flex items-center gap-2 bg-slate-800 px-2 py-1 rounded border border-slate-600">
+                                        <span className="font-serif italic text-lg text-slate-400">f(x)=</span>
+                                        <input type="text" value={formulaStr} onChange={e=>setFormulaStr(e.target.value)}
+                                            placeholder="예: 5*x"
+                                            className="w-full bg-transparent text-base font-mono outline-none text-green-300" />
+                                    </div>
+                                    <div className="flex gap-1">
+                                        <button onClick={()=>setFormulaStr("5*x")} className="px-2 py-1 bg-slate-700 rounded hover:bg-slate-600 text-xs whitespace-nowrap">5*x</button>
+                                        <button onClick={()=>setFormulaStr("x^2")} className="px-2 py-1 bg-slate-700 rounded hover:bg-slate-600 text-xs whitespace-nowrap">x^2</button>
+                                        <button onClick={()=>setFormulaStr("2*x+10")} className="px-2 py-1 bg-slate-700 rounded hover:bg-slate-600 text-xs whitespace-nowrap">2*x+10</button>
+                                    </div>
+                                    {errorMsg && <p className="absolute top-full left-0 text-red-400 text-xs mt-1">{errorMsg}</p>}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 비교 시뮬레이션 영역: 남은 공간 채우기 */}
+                    <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
+                        
+                        {/* 왼쪽: 일반 암호 */}
+                        <div className="bg-slate-900/50 border border-red-900/50 rounded-xl flex flex-col overflow-hidden">
+                            <div className="bg-red-900/20 px-3 py-2 border-b border-red-900/30 flex items-center justify-between shrink-0">
+                                <h2 className="text-base font-bold text-red-400 flex items-center gap-1">
+                                    <LockIcon /> 일반 암호
+                                </h2>
+                                <span className="text-[10px] bg-red-950 text-red-200 px-1.5 py-0.5 rounded border border-red-900/50">비선형/난수화</span>
+                            </div>
+                            <div className="p-2 flex-1 flex flex-col justify-center items-center gap-2 text-center overflow-y-auto">
+                                <div className="w-full">
+                                    <div className="text-xs text-slate-400 mb-1">1. 암호화 (Scramble)</div>
+                                    <div className="font-mono bg-slate-800 px-2 py-1.5 rounded text-red-300 text-xs break-all inline-block w-4/5">
+                                        E(A)={genResults.encA}, E(B)={genResults.encB}
+                                    </div>
+                                </div>
+                                <div className="text-slate-600 text-lg">↓</div>
+                                <div className="w-full">
+                                    <div className="text-xs text-slate-400 mb-1">2. 덧셈 결과 (깨짐)</div>
+                                    <div className="font-mono bg-slate-800 px-2 py-1.5 rounded text-slate-500 text-xs break-all inline-block w-4/5">
+                                        {genResults.encSum}
+                                    </div>
+                                </div>
+                                <div className="w-4/5 bg-red-950/40 border border-red-900/40 p-2 rounded mt-1">
+                                    <div className="text-red-400 font-bold text-sm">복호화 실패</div>
+                                    <div className="text-[10px] text-red-300 mt-0.5 leading-tight">
+                                        $E(A)+E(B) \neq E(A+B)$<br/>구조가 파괴되어 복구 불가
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 오른쪽: 동형 암호 */}
+                        <div className={`bg-slate-900/50 border rounded-xl flex flex-col overflow-hidden transition-colors duration-500 ${results.isHomomorphic ? 'border-green-900/50' : 'border-yellow-900/50'}`}>
+                            <div className={`px-3 py-2 border-b flex items-center justify-between shrink-0 ${results.isHomomorphic ? 'bg-green-900/20 border-green-900/30' : 'bg-yellow-900/20 border-yellow-900/30'}`}>
+                                <h2 className={`text-base font-bold flex items-center gap-1 ${results.isHomomorphic ? 'text-green-400' : 'text-yellow-400'}`}>
+                                    <BeakerIcon /> 내 암호 $f(x)$
+                                </h2>
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded border ${results.isHomomorphic ? 'bg-green-950 text-green-200 border-green-900/50' : 'bg-yellow-950 text-yellow-200 border-yellow-900/50'}`}>
+                                    {results.isHomomorphic ? '동형(성공)' : '구조깨짐'}
+                                </span>
+                            </div>
+                            
+                            <div className="p-2 flex-1 flex flex-col justify-center gap-3 text-center overflow-y-auto">
+                                <div className="w-full">
+                                    <div className="text-xs text-slate-400 mb-1">1. 함수 적용 (Mapping)</div>
+                                    <div className={`font-mono bg-slate-800 px-2 py-1.5 rounded text-xs inline-block w-4/5 ${results.isHomomorphic ? 'text-green-300' : 'text-yellow-300'}`}>
+                                        f({num1})={results.valA}, f({num2})={results.valB}
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center justify-center gap-2 w-full px-4">
+                                    <div className="bg-slate-800 p-1.5 rounded flex-1">
+                                        <div className="text-[10px] text-slate-500">따로 합 ($f(A)+f(B)$)</div>
+                                        <div className="font-bold text-base">{results.sumSeparately}</div>
+                                    </div>
+                                    <div className="font-bold text-xl">
+                                        {results.isHomomorphic ? <span className="text-green-500">=</span> : <span className="text-red-500">≠</span>}
+                                    </div>
+                                    <div className="bg-slate-800 p-1.5 rounded flex-1">
+                                        <div className="text-[10px] text-slate-500">합쳐서 함수 ($f(A+B)$)</div>
+                                        <div className="font-bold text-base">{results.valSum}</div>
+                                    </div>
+                                </div>
+
+                                <div className={`w-4/5 mx-auto p-2 rounded border ${results.isHomomorphic ? 'bg-green-950/40 border-green-900/40' : 'bg-yellow-950/40 border-yellow-900/40'}`}>
+                                    {results.isHomomorphic ? (
+                                        <>
+                                            <div className="text-green-400 font-bold text-sm">복호화 성공!</div>
+                                            <div className="text-[10px] text-green-300 mt-0.5 leading-tight">
+                                                함수 <MathFormula formula={formulaStr} /> 는 덧셈 구조를 보존합니다.
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="text-yellow-400 font-bold text-sm">사용 불가</div>
+                                            <div className="text-[10px] text-yellow-300 mt-0.5 leading-tight">
+                                                함수 <MathFormula formula={formulaStr} /> 는 구조를 깹니다.
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 하단 설명: 최소화 */}
+                    <div className="text-center text-[10px] text-slate-600 shrink-0">
+                        * 동형 암호는 연산이 보존되도록 설계된 수학적 격자(Lattice) 구조를 사용합니다.
+                    </div>
+                </div>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
